@@ -84,6 +84,7 @@ jobs:
           meson setup --prefix=/usr build
           meson compile -C build
           DESTDIR=$(pwd)/AppDir meson install -C build
+          cp AppDir/usr/share/icons/hicolor/256x256/apps/xyz.riothedev.emojify.png AppDir/xyz.riothedev.emojify.png
 
       - name: Download and Setup linuxdeploy
         run: |

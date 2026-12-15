@@ -11,6 +11,9 @@ install_data('xyz.riothedev.emojify.desktop',
 install_data('xyz.riothedev.emojify.svg',
              install_dir: get_option('datadir') / 'icons' / 'hicolor' / 'scalable' / 'apps')
 
+install_data('xyz.riothedev.emojify.png',
+             install_dir: get_option('datadir') / 'icons' / 'hicolor' / '256x256' / 'apps')
+
 install_data('xyz.riothedev.emojify.metainfo.xml',
              install_dir: get_option('datadir') / 'metainfo')
 
