@@ -39,6 +39,14 @@
 
   <content_rating type="oars-1.1" />
   <releases>
+    <release type="stable" version="1.4.1" date="2026-12-15">
+      <description>
+        <p>Changes</p>
+        <ul>
+          <li>Compact the category bar so all tabs fit with less window width.</li>
+        </ul>
+      </description>
+    </release>
     <release type="stable" version="1.4.0" date="2026-12-15">
       <description>
         <p>Changes</p>
