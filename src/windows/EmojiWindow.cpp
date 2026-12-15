@@ -90,7 +90,7 @@ EmojiWindow::EmojiWindow()
   m_grid.set_vexpand(false);
   m_scrolled_window.set_child(m_grid);
 
-  m_category_bar.set_spacing(2);
+  m_category_bar.set_spacing(0);
   m_category_bar.set_margin(4);
   m_category_bar.add_css_class("category-bar");
 

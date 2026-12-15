@@ -74,8 +74,10 @@ button.emoji-btn:focus {
   padding: 2px 4px;
 }
 .category-btn {
-  font-size: 18px;
-  padding: 4px;
+  font-size: 16px;
+  padding: 2px;
+  min-width: 20px;
+  min-height: 20px;
   border-radius: 6px;
 }
 .category-btn:hover {
