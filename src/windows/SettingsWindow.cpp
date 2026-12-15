@@ -4,6 +4,19 @@
 static const std::array<Glib::ustring, 6> SKIN_TONE_LABELS = {
     "👍️", "👍🏻", "👍🏼", "👍🏽", "👍🏾", "👍🏿"};
 
+static const std::array<Glib::ustring, 11> DEFAULT_TAB_LABELS = {
+    "Recents",
+    "Favorites",
+    "Smileys & Emotion",
+    "People & Body",
+    "Animals & Nature",
+    "Food & Drink",
+    "Travel & Places",
+    "Activities",
+    "Objects",
+    "Symbols",
+    "Flags"};
+
 static constexpr const char *EXTENSION_URL =
     "https://extensions.gnome.org/extension/9987/emojify-bridge/";
 static constexpr const char *EXTENSION_UUID = "emojify-extension@riothedev.xyz";
@@ -228,6 +241,14 @@ void SettingsWindow::setup_behavior_section() {
                "Time to wait after the last emoji selection before pasting",
                m_timeout_spin);
   list->append(*m_timeout_row);
+
+  auto default_tab_model = Gtk::StringList::create(std::vector<Glib::ustring>(
+      DEFAULT_TAB_LABELS.begin(), DEFAULT_TAB_LABELS.end()));
+  m_default_tab_dropdown.set_model(default_tab_model);
+  m_default_tab_dropdown.set_valign(Gtk::Align::CENTER);
+  list->append(*make_row("Default tab",
+                         "Tab shown when the Emojify window opens",
+                         m_default_tab_dropdown));
 }
 
 void SettingsWindow::setup_appearance_section() {
@@ -331,5 +352,13 @@ void SettingsWindow::setup_bindings() {
       [this, settings]() {
         settings->set_enum(
             "skin-tone", static_cast<int>(m_skin_tone_dropdown.get_selected()));
+      });
+
+  m_default_tab_dropdown.set_selected(settings->get_enum("default-tab"));
+  m_default_tab_dropdown.property_selected().signal_changed().connect(
+      [this, settings]() {
+        settings->set_enum(
+            "default-tab",
+            static_cast<int>(m_default_tab_dropdown.get_selected()));
       });
 }

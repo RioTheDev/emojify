@@ -15,11 +15,18 @@ int SettingsManager::get_skin_tone() const {
   return m_settings->get_enum(KEY_SKIN_TONE);
 }
 
+int SettingsManager::get_default_tab() const {
+  return m_settings->get_enum(KEY_DEFAULT_TAB);
+}
+
 void SettingsManager::set_timeout_ms(int ms) {
   m_settings->set_int(KEY_TIMEOUT, ms);
 }
 void SettingsManager::set_skin_tone(int skintone) {
   m_settings->set_int(KEY_SKIN_TONE, skintone);
+}
+void SettingsManager::set_default_tab(int tab) {
+  m_settings->set_enum(KEY_DEFAULT_TAB, tab);
 }
 
 bool SettingsManager::get_paste_on_select() const {

@@ -16,6 +16,7 @@ private:
   Gtk::SpinButton m_timeout_spin;
   Gtk::SpinButton m_column_spin;
   Gtk::DropDown m_skin_tone_dropdown;
+  Gtk::DropDown m_default_tab_dropdown;
   Gtk::Switch m_background_switch;
 
   Gtk::ListBoxRow *m_timeout_row{nullptr};

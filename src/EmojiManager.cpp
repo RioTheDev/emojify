@@ -1,5 +1,6 @@
 #include <EmojiManager.hpp>
 #include <SettingsManager.hpp>
+#include <algorithm>
 #include <cstring>
 #include <fstream>
 #include <giomm.h>
@@ -7,17 +8,23 @@ EmojiManager::EmojiManager() {}
 static std::filesystem::path get_cache_path() {
   return "/xyz/riothedev/emojify/data/emoji/emoji_data.bin";
 }
-static std::filesystem::path get_recents_path() {
+static std::filesystem::path get_user_data_path(const char *filename) {
   const char *xdg = std::getenv("XDG_DATA_HOME");
   if (xdg)
-    return std::filesystem::path(xdg) / "emojify" / "recents.txt";
+    return std::filesystem::path(xdg) / "emojify" / filename;
 
   const char *home = std::getenv("HOME");
   if (home)
-    return std::filesystem::path(home) / ".local/share/emojify/recents.txt";
+    return std::filesystem::path(home) / ".local/share/emojify" / filename;
 
   g_warning("Neither XDG_DATA_HOME nor HOME is set");
   return "";
+}
+static std::filesystem::path get_recents_path() {
+  return get_user_data_path("recents.txt");
+}
+static std::filesystem::path get_favorites_path() {
+  return get_user_data_path("favorites.txt");
 }
 
 bool EmojiManager::load_binary() {
@@ -145,6 +152,74 @@ void EmojiManager::load_recents() {
                      [&](const EmojiEntry &e) { return e.character == line; });
     if (it != emoji_db.end())
       recents.push_back(*it);
+  }
+}
+bool EmojiManager::is_favorite(const std::string &character) const {
+  return std::any_of(favorites.begin(), favorites.end(),
+                     [&](const EmojiEntry &e) {
+                       return e.character == character;
+                     });
+}
+void EmojiManager::add_favorite(const EmojiEntry &emoji) {
+  if (is_favorite(emoji.character))
+    return;
+  favorites.insert(favorites.begin(), emoji);
+}
+void EmojiManager::remove_favorite(const std::string &character) {
+  favorites.erase(
+      std::remove_if(favorites.begin(), favorites.end(),
+                     [&](const EmojiEntry &e) {
+                       return e.character == character;
+                     }),
+      favorites.end());
+}
+bool EmojiManager::move_favorite(const std::string &character,
+                                 const std::string &target_character) {
+  auto source_it = std::find_if(
+      favorites.begin(), favorites.end(),
+      [&](const EmojiEntry &e) { return e.character == character; });
+  auto target_it = std::find_if(
+      favorites.begin(), favorites.end(),
+      [&](const EmojiEntry &e) { return e.character == target_character; });
+
+  if (source_it == favorites.end() || target_it == favorites.end() ||
+      source_it == target_it)
+    return false;
+
+  size_t target_index = target_it - favorites.begin();
+  EmojiEntry moved = *source_it;
+  favorites.erase(source_it);
+  if (target_index > favorites.size())
+    target_index = favorites.size();
+  favorites.insert(favorites.begin() + target_index, moved);
+  return true;
+}
+void EmojiManager::save_favorites() {
+  auto favorites_path = get_favorites_path();
+  std::filesystem::create_directories(favorites_path.parent_path());
+  std::ofstream f(favorites_path, std::ios::out | std::ios::trunc);
+  if (!f)
+    return;
+  for (auto &e : favorites)
+    f << e.character << "\n";
+}
+void EmojiManager::load_favorites() {
+  auto favorites_path = get_favorites_path();
+
+  std::ifstream f(favorites_path);
+  if (!f)
+    return;
+
+  favorites.clear();
+  std::string line;
+  while (std::getline(f, line)) {
+    if (line.empty())
+      continue;
+    auto it =
+        std::find_if(emoji_db.begin(), emoji_db.end(),
+                     [&](const EmojiEntry &e) { return e.character == line; });
+    if (it != emoji_db.end() && !is_favorite(line))
+      favorites.push_back(*it);
   }
 }
 

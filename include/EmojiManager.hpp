@@ -57,9 +57,19 @@ public:
   void save_recents();
   void load_recents();
 
+  const std::vector<EmojiEntry> &get_favorites() { return favorites; }
+  bool is_favorite(const std::string &character) const;
+  void add_favorite(const EmojiEntry &emoji);
+  void remove_favorite(const std::string &character);
+  bool move_favorite(const std::string &character,
+                     const std::string &target_character);
+  void save_favorites();
+  void load_favorites();
+
 private:
   EmojiManager();
   std::array<std::pair<uint32_t, uint32_t>, 10> group_ranges;
   std::vector<EmojiEntry> emoji_db;
   std::vector<EmojiEntry> recents;
+  std::vector<EmojiEntry> favorites;
 };

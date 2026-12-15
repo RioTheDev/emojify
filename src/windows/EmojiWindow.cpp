@@ -1,6 +1,10 @@
 #include "windows/EmojiWindow.hpp"
 
+#include <gtkmm/dragsource.h>
+#include <gtkmm/droptarget.h>
 #include <gtkmm/eventcontrollerkey.h>
+#include <gtkmm/eventcontrollerlegacy.h>
+#include <gtkmm/gestureclick.h>
 #include <gtkmm/windowhandle.h>
 
 #include <algorithm>
@@ -93,9 +97,19 @@ EmojiWindow::EmojiWindow()
   recent_btn->set_has_frame(false);
   recent_btn->add_css_class("category-btn");
   recent_btn->add_css_class("category-btn--active");
-  recent_btn->signal_clicked().connect([this]() { set_active_tab(0); });
+  recent_btn->signal_clicked().connect(
+      [this]() { set_active_tab(TAB_RECENTS); });
   m_category_bar.append(*recent_btn);
   m_tab_buttons.push_back(recent_btn);
+
+  auto favorites_btn = Gtk::make_managed<Gtk::Button>("⭐");
+  favorites_btn->set_tooltip_text("Favorites");
+  favorites_btn->set_has_frame(false);
+  favorites_btn->add_css_class("category-btn");
+  favorites_btn->signal_clicked().connect(
+      [this]() { set_active_tab(TAB_FAVORITES); });
+  m_category_bar.append(*favorites_btn);
+  m_tab_buttons.push_back(favorites_btn);
 
   for (size_t i = 0; i < std::size(groups); i++) {
     auto& gm = groups[i];
@@ -103,7 +117,8 @@ EmojiWindow::EmojiWindow()
     btn->set_tooltip_text(gm.tooltip);
     btn->set_has_frame(false);
     btn->add_css_class("category-btn");
-    btn->signal_clicked().connect([this, g = i]() { set_active_tab(g + 1); });
+    btn->signal_clicked().connect(
+        [this, g = i]() { set_active_tab(TAB_GROUPS_START + g); });
     btn->set_halign(Gtk::Align::CENTER);
     m_category_bar.append(*btn);
     m_tab_buttons.push_back(btn);
@@ -121,20 +136,67 @@ EmojiWindow::EmojiWindow()
   main_vbox->append(m_category_bar);
   main_vbox->set_margin(4);
   m_handle.set_child(*main_vbox);
+
+  auto controllers = m_handle.observe_controllers();
+  for (guint i = 0; i < controllers->get_n_items(); ++i) {
+    auto object = controllers->get_object(i);
+    if (auto drag = std::dynamic_pointer_cast<Gtk::GestureDrag>(object)) {
+      m_window_drag_gesture = drag;
+      break;
+    }
+  }
+
+  auto drag_guard = Gtk::EventControllerLegacy::create();
+  drag_guard->set_propagation_phase(Gtk::PropagationPhase::CAPTURE);
+  drag_guard->signal_event().connect(
+      [this](const Glib::RefPtr<const Gdk::Event>& event) {
+        auto type = event->get_event_type();
+        if (type == Gdk::Event::Type::BUTTON_PRESS ||
+            type == Gdk::Event::Type::BUTTON_RELEASE) {
+          m_emoji_drag_armed = false;
+        } else if (type == Gdk::Event::Type::MOTION_NOTIFY &&
+                   m_emoji_drag_armed && m_window_drag_gesture) {
+          m_window_drag_gesture->reset();
+        }
+        return false;
+      },
+      false);
+  m_handle.add_controller(drag_guard);
+
+  m_context_popover.set_has_arrow(false);
+  m_favorite_action_btn.set_has_frame(false);
+  m_context_popover.set_child(m_favorite_action_btn);
+  m_favorite_action_btn.signal_clicked().connect([this]() {
+    if (!m_context_emoji)
+      return;
+    auto emoji = *m_context_emoji;
+    m_context_emoji.reset();
+    m_context_popover.popdown();
+    if (m_context_popover.get_parent())
+      m_context_popover.unparent();
+    toggle_favorite(emoji);
+  });
+
   EmojiManager::get_instance().load_recents();
+  EmojiManager::get_instance().load_favorites();
   populate_grid_recent();
   m_search_entry.set_key_capture_widget(*this);
 }
 
 void EmojiWindow::reset_data() {
-  auto recents = EmojiManager::get_instance().get_recents();
+  EmojiManager::get_instance().load_favorites();
 
-  if (recents.empty()) {
-    set_active_tab(1);
-  } else {
-    set_active_tab(0);
-  }
+  size_t target_tab = static_cast<size_t>(
+      SettingsManager::get_instance().get_default_tab());
+  if (target_tab >= m_tab_buttons.size())
+    target_tab = TAB_RECENTS;
+  if (target_tab == TAB_RECENTS &&
+      EmojiManager::get_instance().get_recents().empty())
+    target_tab = TAB_GROUPS_START;
+
+  set_active_tab(target_tab);
   m_search_entry.set_text("");
+  populate_current_tab();
   if (!m_buttons.empty())
     m_buttons[0]->grab_focus();
   else
@@ -178,7 +240,7 @@ void EmojiWindow::create_titlebar() {
   set_titlebar(*handle);
 }
 void EmojiWindow::set_active_tab(size_t tab_index) {
-  if (currentTab == tab_index)
+  if (tab_index >= m_tab_buttons.size())
     return;
   currentTab = tab_index;
 
@@ -189,25 +251,126 @@ void EmojiWindow::set_active_tab(size_t tab_index) {
       m_tab_buttons[i]->remove_css_class("category-btn--active");
   }
 
-  if (tab_index == 0)
-    populate_grid_recent();
-  else
-    populate_grid_group(groups[tab_index - 1].group);
+  populate_current_tab();
 
   if (!m_buttons.empty())
     m_buttons[0]->grab_focus();
 }
 
+void EmojiWindow::populate_current_tab() {
+  if (currentTab == TAB_RECENTS) {
+    populate_grid_recent();
+  } else if (currentTab == TAB_FAVORITES) {
+    populate_grid_favorites();
+  } else {
+    size_t group_index = currentTab - TAB_GROUPS_START;
+    if (group_index < std::size(groups))
+      populate_grid_group(groups[group_index].group);
+  }
+}
+
 void EmojiWindow::create_emoji_button(EmojiManager::EmojiEntry e, size_t col,
-                                      size_t row) {
+                                      size_t row, bool reorderable) {
   auto button =
       Gtk::make_managed<Gtk::Button>(EmojiManager::get_display_character(e));
-  button->set_tooltip_text(e.description);
+  std::string tooltip = e.description;
+  if (EmojiManager::get_instance().is_favorite(e.character))
+    tooltip += " ⭐";
+  button->set_tooltip_text(tooltip);
 
   m_grid.attach(*button, col, row, 1, 1);
   button->add_css_class("emoji-btn");
   button->signal_clicked().connect([this, e]() { on_emoji_clicked(e); });
+
+  auto secondary_click = Gtk::GestureClick::create();
+  secondary_click->set_button(3);
+  secondary_click->signal_pressed().connect(
+      [this, e, button](int, double, double) {
+        button->grab_focus();
+        show_emoji_context_menu(e, *button);
+      });
+  button->add_controller(secondary_click);
+
+  if (reorderable) {
+    auto drag_arm = Gtk::EventControllerLegacy::create();
+    drag_arm->set_propagation_phase(Gtk::PropagationPhase::CAPTURE);
+    drag_arm->signal_event().connect(
+        [this](const Glib::RefPtr<const Gdk::Event>& event) {
+          if (event->get_event_type() == Gdk::Event::Type::BUTTON_PRESS)
+            m_emoji_drag_armed = true;
+          return false;
+        },
+        false);
+    button->add_controller(drag_arm);
+
+    auto drag_source = Gtk::DragSource::create();
+    Glib::Value<Glib::ustring> value;
+    value.init(value.value_type());
+    value.set(e.character);
+    drag_source->set_content(Gdk::ContentProvider::create(value));
+    drag_source->set_actions(Gdk::DragAction::MOVE);
+    drag_source->signal_drag_end().connect(
+        [this](const Glib::RefPtr<Gdk::Drag>&, bool) {
+          m_emoji_drag_armed = false;
+        },
+        false);
+    button->add_controller(drag_source);
+
+    auto drop_target =
+        Gtk::DropTarget::create(G_TYPE_STRING, Gdk::DragAction::MOVE);
+    drop_target->signal_drop().connect(
+        [this, e](const Glib::ValueBase &value, double, double) -> bool {
+          if (currentTab != TAB_FAVORITES ||
+              !G_VALUE_HOLDS_STRING(value.gobj()))
+            return false;
+
+          std::string source = g_value_get_string(value.gobj());
+          auto &manager = EmojiManager::get_instance();
+          if (!manager.move_favorite(source, e.character))
+            return false;
+
+          manager.save_favorites();
+          Glib::signal_idle().connect_once([this]() {
+            if (currentTab == TAB_FAVORITES)
+              populate_grid_favorites();
+          });
+          return true;
+        },
+        false);
+    button->add_controller(drop_target);
+  }
+
   m_buttons.push_back(button);
+}
+
+void EmojiWindow::show_emoji_context_menu(const EmojiManager::EmojiEntry &e,
+                                          Gtk::Widget &anchor) {
+  m_context_emoji = e;
+  bool is_favorite = EmojiManager::get_instance().is_favorite(e.character);
+  m_favorite_action_btn.set_label(is_favorite ? "Remove from Favorites"
+                                              : "Add to Favorites");
+
+  if (m_context_popover.get_parent()) {
+    m_context_popover.popdown();
+    m_context_popover.unparent();
+  }
+  m_context_popover.set_parent(anchor);
+  m_context_popover.popup();
+}
+
+void EmojiWindow::toggle_favorite(const EmojiManager::EmojiEntry &e) {
+  auto &manager = EmojiManager::get_instance();
+  if (manager.is_favorite(e.character))
+    manager.remove_favorite(e.character);
+  else
+    manager.add_favorite(e);
+  manager.save_favorites();
+
+  if (currentTab == TAB_FAVORITES) {
+    populate_grid_favorites();
+    if (!m_buttons.empty())
+      m_buttons[0]->grab_focus();
+  }
 }
 
 void EmojiWindow::populate_grid_group(EmojiGroup group) {
@@ -243,7 +406,26 @@ void EmojiWindow::populate_grid_recent() {
     _col++;
   }
 }
+void EmojiWindow::populate_grid_favorites() {
+  clear_grid();
+
+  auto favorites = EmojiManager::get_instance().get_favorites();
+
+  size_t _col = 0;
+  int columns = SettingsManager::get_instance().get_columns();
+
+  for (auto& favorite : favorites) {
+    int col = _col % columns;
+    int row = _col / columns;
+    create_emoji_button(favorite, col, row, true);
+    _col++;
+  }
+}
 void EmojiWindow::clear_grid() {
+  if (m_context_popover.get_parent()) {
+    m_context_popover.popdown();
+    m_context_popover.unparent();
+  }
   if (m_render_idle)
     m_render_idle.disconnect();
   m_pending_emojis.clear();
@@ -371,10 +553,7 @@ void EmojiWindow::on_search_changed() {
 
   auto execute_logic = [this, query]() {
     if (query.empty() || query.size() <= 1) {
-      if (currentTab == 0)
-        populate_grid_recent();
-      else
-        populate_grid_group(groups[currentTab - 1].group);
+      populate_current_tab();
       return false;
     }
 

@@ -10,6 +10,20 @@
     <value nick="dark" value="5"/>
   </enum>
 
+  <enum id="xyz.riothedev.emojify.DefaultTab">
+    <value nick="recents" value="0"/>
+    <value nick="favorites" value="1"/>
+    <value nick="smileys-emotion" value="2"/>
+    <value nick="people-body" value="3"/>
+    <value nick="animals-nature" value="4"/>
+    <value nick="food-drink" value="5"/>
+    <value nick="travel-places" value="6"/>
+    <value nick="activities" value="7"/>
+    <value nick="objects" value="8"/>
+    <value nick="symbols" value="9"/>
+    <value nick="flags" value="10"/>
+  </enum>
+
   <schema id="xyz.riothedev.emojify" path="/xyz/riothedev/emojify/">
     <key name="multi-emoji" type="b">
       <default>false</default>
@@ -38,6 +52,10 @@
     <key name="run-in-background" type="b">
       <default>true</default>
       <summary>Keep the app running in the background for a quick startup.</summary>
+    </key>
+    <key name="default-tab" enum="xyz.riothedev.emojify.DefaultTab">
+      <default>'recents'</default>
+      <summary>Default tab shown when the window opens</summary>
     </key>
   </schema>
 </schemalist>
