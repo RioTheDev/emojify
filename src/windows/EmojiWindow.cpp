@@ -1,10 +1,14 @@
 #include "windows/EmojiWindow.hpp"
+
+#include <gtkmm/eventcontrollerkey.h>
+#include <gtkmm/windowhandle.h>
+
+#include <algorithm>
+#include <iostream>
+
 #include "EmojiManager.hpp"
 #include "SettingsManager.hpp"
 #include "giomm.h"
-#include <gtkmm/eventcontrollerkey.h>
-#include <gtkmm/windowhandle.h>
-#include <iostream>
 
 EmojiWindow::EmojiWindow()
     : m_titlebar(Gtk::Orientation::HORIZONTAL),
@@ -16,6 +20,7 @@ EmojiWindow::EmojiWindow()
   set_child(m_handle);
 
   auto controller = Gtk::EventControllerKey::create();
+  controller->set_propagation_phase(Gtk::PropagationPhase::CAPTURE);
 
   controller->signal_key_pressed().connect(
       [this](guint keyval, guint keycode, Gdk::ModifierType state) {
@@ -23,6 +28,32 @@ EmojiWindow::EmojiWindow()
           this->hide();
           return true;
         }
+
+        if (keyval == GDK_KEY_Left || keyval == GDK_KEY_Right ||
+            keyval == GDK_KEY_Up || keyval == GDK_KEY_Down) {
+          auto* focus = get_focus();
+          bool search_focused = false;
+          for (auto* w = focus; w; w = w->get_parent()) {
+            if (w == static_cast<Gtk::Widget*>(&m_search_entry)) {
+              search_focused = true;
+              break;
+            }
+          }
+
+          if (search_focused && !m_buttons.empty()) {
+            size_t target = 0;
+            if (keyval == GDK_KEY_Right) {
+              target = 1;
+            } else if (keyval == GDK_KEY_Down) {
+              target = SettingsManager::get_instance().get_columns();
+            }
+            if (target >= m_buttons.size())
+              target = m_buttons.size() - 1;
+            m_buttons[target]->grab_focus();
+            return true;
+          }
+        }
+
         return false;
       },
       false);
@@ -67,7 +98,7 @@ EmojiWindow::EmojiWindow()
   m_tab_buttons.push_back(recent_btn);
 
   for (size_t i = 0; i < std::size(groups); i++) {
-    auto &gm = groups[i];
+    auto& gm = groups[i];
     auto btn = Gtk::make_managed<Gtk::Button>(gm.icon);
     btn->set_tooltip_text(gm.tooltip);
     btn->set_has_frame(false);
@@ -106,6 +137,8 @@ void EmojiWindow::reset_data() {
   m_search_entry.set_text("");
   if (!m_buttons.empty())
     m_buttons[0]->grab_focus();
+  else
+    m_search_entry.grab_focus();
 }
 
 void EmojiWindow::create_titlebar() {
@@ -127,6 +160,8 @@ void EmojiWindow::create_titlebar() {
       sigc::mem_fun(*this, &EmojiWindow::on_search_changed));
 
   m_search_entry.signal_activate().connect([this]() {
+    if (m_buttons.empty())
+      return;
     on_emoji_clicked(EmojiManager::get_instance().get_emoji_by_character(
         m_buttons[0]->get_label()));
   });
@@ -158,6 +193,9 @@ void EmojiWindow::set_active_tab(size_t tab_index) {
     populate_grid_recent();
   else
     populate_grid_group(groups[tab_index - 1].group);
+
+  if (!m_buttons.empty())
+    m_buttons[0]->grab_focus();
 }
 
 void EmojiWindow::create_emoji_button(EmojiManager::EmojiEntry e, size_t col,
@@ -182,15 +220,13 @@ void EmojiWindow::populate_grid_group(EmojiGroup group) {
   int columns = SettingsManager::get_instance().get_columns();
 
   for (int i = start; i < (int)end; ++i) {
-    auto &e = emojiList[i];
+    auto& e = emojiList[i];
 
     int col = _col % columns;
     int row = _col / columns;
     create_emoji_button(e, col, row);
     _col++;
   }
-  if (!m_buttons.empty())
-    m_buttons[0]->grab_focus();
 }
 void EmojiWindow::populate_grid_recent() {
   clear_grid();
@@ -200,26 +236,77 @@ void EmojiWindow::populate_grid_recent() {
   size_t _col = 0;
   int columns = SettingsManager::get_instance().get_columns();
 
-  for (auto &recent : recents) {
+  for (auto& recent : recents) {
     int col = _col % columns;
     int row = _col / columns;
     create_emoji_button(recent, col, row);
     _col++;
   }
-  if (!m_buttons.empty())
-    m_buttons[0]->grab_focus();
 }
 void EmojiWindow::clear_grid() {
-  for (auto &&btn : m_buttons) {
+  if (m_render_idle)
+    m_render_idle.disconnect();
+  m_pending_emojis.clear();
+  m_pending_index = 0;
+
+  for (auto&& btn : m_buttons) {
     btn->unparent();
   }
   m_buttons.clear();
+  for (auto&& spacer : m_spacers) {
+    spacer->unparent();
+  }
+  m_spacers.clear();
+
   int columns = SettingsManager::get_instance().get_columns();
 
   for (int col = 0; col < columns; ++col) {
     auto spacer = Gtk::make_managed<Gtk::Box>();
     spacer->set_hexpand(true);
     m_grid.attach(*spacer, col, 0, 1, 1);
+    m_spacers.push_back(spacer);
+  }
+}
+void EmojiWindow::render_search_results(
+    std::vector<EmojiManager::EmojiEntry> emojis) {
+  auto* focus = get_focus();
+  bool grid_focused = false;
+  size_t focused_index = 0;
+  for (size_t i = 0; i < m_buttons.size(); ++i) {
+    if (static_cast<Gtk::Widget*>(m_buttons[i]) == focus) {
+      grid_focused = true;
+      focused_index = i;
+      break;
+    }
+  }
+
+  clear_grid();
+  m_pending_emojis = std::move(emojis);
+  m_pending_columns = SettingsManager::get_instance().get_columns();
+
+  render_next_batch();
+
+  if (grid_focused && !m_buttons.empty()) {
+    if (focused_index >= m_buttons.size())
+      focused_index = m_buttons.size() - 1;
+    m_buttons[focused_index]->grab_focus();
+  }
+
+  if (m_pending_index < m_pending_emojis.size()) {
+    m_render_idle = Glib::signal_idle().connect([this]() {
+      render_next_batch();
+      return m_pending_index < m_pending_emojis.size();
+    });
+  }
+}
+void EmojiWindow::render_next_batch() {
+  constexpr size_t BATCH_SIZE = 50;
+  size_t end = std::min(m_pending_index + BATCH_SIZE, m_pending_emojis.size());
+
+  for (; m_pending_index < end; ++m_pending_index) {
+    int col = m_pending_index % m_pending_columns;
+    int row = m_pending_index / m_pending_columns;
+    create_emoji_button(m_pending_emojis[m_pending_index], col, row);
   }
 }
 void EmojiWindow::on_emoji_clicked(EmojiManager::EmojiEntry e) {
@@ -232,7 +319,7 @@ void EmojiWindow::on_emoji_clicked(EmojiManager::EmojiEntry e) {
   to_paste += EmojiManager::get_display_character(e);
 
   auto execute_logic = [this]() {
-    const char *session_type = std::getenv("XDG_SESSION_TYPE");
+    const char* session_type = std::getenv("XDG_SESSION_TYPE");
 
     if (session_type && std::string(session_type) == "wayland") {
       Glib::spawn_async("", {"wl-copy", "--", to_paste},
@@ -247,7 +334,7 @@ void EmojiWindow::on_emoji_clicked(EmojiManager::EmojiEntry e) {
                         "xyz.riothedev.EmojifyBridge", "EmojiSelected", "",
                         Glib::VariantContainerBase::create_tuple(
                             {Glib::Variant<Glib::ustring>::create(to_paste)}));
-    } catch (const Glib::Error &err) {
+    } catch (const Glib::Error& err) {
       g_warning("%s", err.what());
     }
 
@@ -269,12 +356,14 @@ void EmojiWindow::on_emoji_clicked(EmojiManager::EmojiEntry e) {
 void EmojiWindow::on_search_changed() {
   std::string query = m_search_entry.get_text();
   std::transform(query.begin(), query.end(), query.begin(), ::tolower);
+  m_search_entry.grab_focus();
 
-  static sigc::connection connection;
+  if (m_search_timeout)
+    m_search_timeout.disconnect();
+  if (m_render_idle)
+    m_render_idle.disconnect();
 
   auto execute_logic = [this, query]() {
-    clear_grid();
-
     if (query.empty() || query.size() <= 1) {
       if (currentTab == 0)
         populate_grid_recent();
@@ -283,32 +372,21 @@ void EmojiWindow::on_search_changed() {
       return false;
     }
 
-    int _col = 0;
-    int columns = SettingsManager::get_instance().get_columns();
-
     std::vector<EmojiManager::EmojiEntry> found_emojis =
         EmojiManager::get_instance().find_by_query(query);
 
-    for (auto &we : found_emojis) {
-      int col = _col % columns;
-      int row = _col / columns;
-      create_emoji_button(we, col, row);
-      _col++;
-    }
-
-    if (!m_buttons.empty())
-      m_buttons[0]->grab_focus();
+    render_search_results(std::move(found_emojis));
 
     return false;
   };
 
-  // if (connection)
-  //   connection.disconnect();
+  if (query.empty() || query.size() <= 1) {
+    execute_logic();
+    return;
+  }
 
-  // connection = Glib::signal_timeout().connect(
-  //     [execute_logic]() { return execute_logic(); }, 100);
-
-  execute_logic();
+  m_search_timeout = Glib::signal_timeout().connect(
+      [execute_logic]() { return execute_logic(); }, 75);
 }
 
 void EmojiWindow::on_settings_clicked() {

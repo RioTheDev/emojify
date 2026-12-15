@@ -8,6 +8,7 @@
 #include <gtkmm/scrolledwindow.h>
 #include <gtkmm/searchentry.h>
 #include <gtkmm/window.h>
+#include <sigc++/sigc++.h>
 #include <vector>
 class EmojiWindow : public Gtk::Window {
 public:
@@ -44,14 +45,22 @@ protected:
   Gtk::ScrolledWindow m_scrolled_window;
   Gtk::Grid m_grid;
   std::vector<Gtk::Button *> m_buttons;
+  std::vector<Gtk::Box *> m_spacers;
   std::unique_ptr<SettingsWindow> m_settings_window;
   Gtk::Box m_category_bar;
   std::vector<Gtk::Button *> m_tab_buttons;
   Gtk::WindowHandle m_handle;
+  sigc::connection m_search_timeout;
+  sigc::connection m_render_idle;
+  std::vector<EmojiManager::EmojiEntry> m_pending_emojis;
+  size_t m_pending_index = 0;
+  int m_pending_columns = 0;
   void set_active_tab(size_t tab_index);
   void populate_grid_recent();
   void clear_grid();
   void populate_grid_group(EmojiGroup group);
+  void render_search_results(std::vector<EmojiManager::EmojiEntry> emojis);
+  void render_next_batch();
   void create_emoji_button(EmojiManager::EmojiEntry e, size_t col, size_t row);
   void on_search_changed();
   void on_settings_clicked();
