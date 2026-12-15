@@ -39,6 +39,17 @@
 
   <content_rating type="oars-1.1" />
   <releases>
+    <release type="stable" version="1.4.0" date="2026-12-15">
+      <description>
+        <p>Changes</p>
+        <ul>
+          <li>Added a Favorites tab with drag-and-drop reordering.</li>
+          <li>Added a setting to choose the default tab on startup.</li>
+          <li>Fixed Run in background behavior.</li>
+          <li>Added support for the updated Emojify Bridge D-Bus interface.</li>
+        </ul>
+      </description>
+    </release>
     <release type="stable" version="1.3.4" date="2026-12-15">
       <description>
         <p>Changes</p>
