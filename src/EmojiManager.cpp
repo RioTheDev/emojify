@@ -1,12 +1,55 @@
 #include <EmojiManager.hpp>
 #include <SettingsManager.hpp>
 #include <algorithm>
+#include <cctype>
 #include <cstring>
 #include <fstream>
 #include <giomm.h>
+#include <sstream>
 EmojiManager::EmojiManager() {}
 static std::filesystem::path get_cache_path() {
   return "/xyz/riothedev/emojify/data/emoji/emoji_data.bin";
+}
+static std::string get_languages_resource_path() {
+  return "/xyz/riothedev/emojify/data/emoji/languages.txt";
+}
+static std::string get_locale_resource_path(const std::string &code) {
+  return "/xyz/riothedev/emojify/data/emoji/locales/" + code + ".bin";
+}
+static std::string trim_ascii(const std::string &text) {
+  const auto begin = text.find_first_not_of(" \t\r\n");
+  if (begin == std::string::npos)
+    return {};
+  const auto end = text.find_last_not_of(" \t\r\n");
+  return text.substr(begin, end - begin + 1);
+}
+static std::string normalize_search_text(const std::string &text) {
+  if (text.empty())
+    return {};
+  gchar *normalized =
+      g_utf8_normalize(text.c_str(), -1, G_NORMALIZE_DEFAULT_COMPOSE);
+  if (!normalized)
+    return text;
+  gchar *folded = g_utf8_casefold(normalized, -1);
+  g_free(normalized);
+  if (!folded)
+    return text;
+  gchar *final_normalized =
+      g_utf8_normalize(folded, -1, G_NORMALIZE_DEFAULT_COMPOSE);
+  std::string result = final_normalized ? final_normalized : folded;
+  g_free(final_normalized);
+  g_free(folded);
+  return result;
+}
+static bool ascii_iequals(const std::string &a, const std::string &b) {
+  if (a.size() != b.size())
+    return false;
+  for (size_t i = 0; i < a.size(); ++i) {
+    if (std::tolower(static_cast<unsigned char>(a[i])) !=
+        std::tolower(static_cast<unsigned char>(b[i])))
+      return false;
+  }
+  return true;
 }
 static std::filesystem::path get_user_data_path(const char *filename) {
   const char *xdg = std::getenv("XDG_DATA_HOME");
@@ -28,6 +71,9 @@ static std::filesystem::path get_favorites_path() {
 }
 
 bool EmojiManager::load_binary() {
+  emoji_db.clear();
+  emoji_index_by_character.clear();
+  group_ranges = {};
   try {
     auto bytes = Gio::Resource::lookup_data_global(get_cache_path());
 
@@ -108,12 +154,229 @@ bool EmojiManager::load_binary() {
       emoji_db.push_back(std::move(emoji));
     }
 
+    emoji_index_by_character.reserve(emoji_db.size());
+    for (size_t i = 0; i < emoji_db.size(); ++i)
+      emoji_index_by_character[emoji_db[i].character] = i;
+
+    load_languages();
+    localized.clear();
+    current_language = "en";
+    rebuild_localized_data();
     return true;
 
   } catch (const Glib::Error &ex) {
     g_warning("Resource Load Error: %s", ex.what());
     return false;
   }
+}
+
+void EmojiManager::load_languages() {
+  languages.clear();
+  try {
+    auto bytes = Gio::Resource::lookup_data_global(get_languages_resource_path());
+    gsize total_size = 0;
+    const char *data =
+        static_cast<const char *>(bytes->get_data(total_size));
+    if (data && total_size > 0) {
+      std::istringstream stream(std::string(data, total_size));
+      std::string line;
+      while (std::getline(stream, line)) {
+        line = trim_ascii(line);
+        auto sep = line.find('|');
+        if (sep == std::string::npos)
+          continue;
+        std::string code = trim_ascii(line.substr(0, sep));
+        std::string label = trim_ascii(line.substr(sep + 1));
+        if (!code.empty() && !label.empty())
+          languages.push_back({code, label});
+      }
+    }
+  } catch (const Glib::Error &ex) {
+    g_warning("Languages Load Error: %s", ex.what());
+  }
+
+  if (languages.empty())
+    languages.push_back({"en", "English"});
+}
+
+bool EmojiManager::load_locale_data(
+    const std::string &code, std::vector<LocalizedEmoji> &out) const {
+  try {
+    auto bytes =
+        Gio::Resource::lookup_data_global(get_locale_resource_path(code));
+    gsize total_size = 0;
+    const uint8_t *data_ptr =
+        static_cast<const uint8_t *>(bytes->get_data(total_size));
+    if (!data_ptr || total_size < 8 || std::memcmp(data_ptr, "EML1", 4) != 0)
+      return false;
+
+    const uint8_t *cursor = data_ptr + 4;
+    const uint8_t *end = data_ptr + total_size;
+    auto read_raw = [&](void *dest, size_t size) {
+      if (cursor + size > end)
+        return false;
+      std::memcpy(dest, cursor, size);
+      cursor += size;
+      return true;
+    };
+    auto read_string = [&](std::string &str) {
+      uint16_t len = 0;
+      if (!read_raw(&len, sizeof(len)))
+        return false;
+      if (len > 0) {
+        if (cursor + len > end)
+          return false;
+        str.assign(reinterpret_cast<const char *>(cursor), len);
+        cursor += len;
+      }
+      return true;
+    };
+
+    uint32_t count = 0;
+    if (!read_raw(&count, sizeof(count)))
+      return false;
+    if (count != emoji_db.size()) {
+      g_warning("Locale %s has %u entries, expected %zu", code.c_str(), count,
+                emoji_db.size());
+      return false;
+    }
+
+    std::vector<LocalizedEmoji> loaded(count);
+    for (uint32_t i = 0; i < count; ++i) {
+      if (!read_string(loaded[i].description) ||
+          !read_string(loaded[i].keywords))
+        return false;
+    }
+    out = std::move(loaded);
+    return true;
+  } catch (const Glib::Error &ex) {
+    g_warning("Locale Load Error (%s): %s", code.c_str(), ex.what());
+    return false;
+  }
+}
+
+void EmojiManager::rebuild_localized_data() {
+  localized_descriptions.assign(emoji_db.size(), {});
+  search_index.assign(emoji_db.size(), {});
+
+  for (size_t i = 0; i < emoji_db.size(); ++i) {
+    const LocalizedEmoji *loc =
+        i < localized.size() ? &localized[i] : nullptr;
+    const std::string &description =
+        (loc && !loc->description.empty()) ? loc->description
+                                          : emoji_db[i].description;
+    const std::string &keywords =
+        (loc && !loc->keywords.empty()) ? loc->keywords : emoji_db[i].keywords;
+
+    localized_descriptions[i] = description;
+    search_index[i].description = normalize_search_text(description);
+
+    std::istringstream kw_stream(keywords);
+    std::string token;
+    while (std::getline(kw_stream, token, '|')) {
+      token = trim_ascii(token);
+      if (!token.empty())
+        search_index[i].keywords.push_back(normalize_search_text(token));
+    }
+  }
+}
+
+std::string
+EmojiManager::resolve_language(const std::string &requested_language) const {
+  auto match_supported = [this](const std::string &candidate) -> std::string {
+    for (const auto &language : languages) {
+      if (ascii_iequals(language.code, candidate))
+        return language.code;
+    }
+    return {};
+  };
+  auto fallback = [this, &match_supported]() -> std::string {
+    auto english = match_supported("en");
+    if (!english.empty())
+      return english;
+    return languages.empty() ? std::string("en") : languages.front().code;
+  };
+
+  std::string requested = trim_ascii(requested_language);
+  if (!requested.empty() && requested != "system") {
+    std::replace(requested.begin(), requested.end(), '-', '_');
+    auto match = match_supported(requested);
+    if (!match.empty())
+      return match;
+    auto parent = requested.substr(0, requested.find('_'));
+    match = match_supported(parent);
+    if (!match.empty())
+      return match;
+    return fallback();
+  }
+
+  const gchar *const *names = g_get_language_names();
+  for (int i = 0; names && names[i]; ++i) {
+    std::string candidate = names[i];
+    auto cut = candidate.find_first_of(".@");
+    if (cut != std::string::npos)
+      candidate = candidate.substr(0, cut);
+    std::replace(candidate.begin(), candidate.end(), '-', '_');
+
+    std::string lower = candidate;
+    for (char &c : lower)
+      c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
+
+    if (lower.rfind("zh", 0) == 0) {
+      if (lower.find("hant") != std::string::npos ||
+          lower.find("_tw") != std::string::npos ||
+          lower.find("_hk") != std::string::npos ||
+          lower.find("_mo") != std::string::npos) {
+        auto traditional = match_supported("zh_Hant");
+        if (!traditional.empty())
+          return traditional;
+      } else {
+        auto simplified = match_supported("zh");
+        if (!simplified.empty())
+          return simplified;
+      }
+    }
+
+    auto match = match_supported(candidate);
+    if (!match.empty())
+      return match;
+    auto parent = candidate.substr(0, candidate.find('_'));
+    match = match_supported(parent);
+    if (!match.empty())
+      return match;
+  }
+
+  return fallback();
+}
+
+void EmojiManager::set_language(const std::string &requested_language) {
+  std::string code = resolve_language(requested_language);
+  if (code == current_language && !search_index.empty())
+    return;
+
+  std::vector<LocalizedEmoji> loaded;
+  bool ok = true;
+  if (code != "en")
+    ok = load_locale_data(code, loaded);
+
+  if (!ok) {
+    code = "en";
+    loaded.clear();
+  }
+
+  localized = std::move(loaded);
+  current_language = code;
+  rebuild_localized_data();
+}
+
+std::string
+EmojiManager::get_localized_description(const EmojiEntry &emoji) const {
+  auto it = emoji_index_by_character.find(emoji.character);
+  if (it != emoji_index_by_character.end() &&
+      it->second < localized_descriptions.size() &&
+      !localized_descriptions[it->second].empty())
+    return localized_descriptions[it->second];
+  return emoji.description;
 }
 void EmojiManager::save_as_recent(EmojiEntry emoji) {
   for (size_t i = 0; i < recents.size(); i++) {
@@ -243,11 +506,10 @@ std::pair<uint32_t, uint32_t> EmojiManager::get_group_range(EmojiGroup group) {
 }
 EmojiManager::EmojiEntry
 EmojiManager::get_emoji_by_character(std::string character) {
-  for (auto emoji : emoji_db) {
-    if (emoji.character == character) {
-      return emoji;
-    }
-  }
+  auto it = emoji_index_by_character.find(character);
+  if (it != emoji_index_by_character.end())
+    return emoji_db[it->second];
+  return {};
 }
 std::string EmojiManager::get_display_character(const EmojiEntry &emoji) {
   uint8_t preferred = SettingsManager::get_instance().get_skin_tone();
@@ -261,8 +523,15 @@ std::string EmojiManager::get_display_character(const EmojiEntry &emoji) {
 
 std::vector<EmojiManager::EmojiEntry>
 EmojiManager::find_by_query(std::string query) {
-  std::transform(query.begin(), query.end(), query.begin(), ::tolower);
+  query = normalize_search_text(trim_ascii(query));
+  if (query.empty())
+    return {};
+
+  if (search_index.size() != emoji_db.size())
+    rebuild_localized_data();
+
   std::vector<WeightedEmoji> matched_emojis;
+  matched_emojis.reserve(emoji_db.size());
 
   std::vector<std::string> query_words;
   std::istringstream iss(query);
@@ -270,21 +539,10 @@ EmojiManager::find_by_query(std::string query) {
   while (iss >> word)
     query_words.push_back(word);
 
-  for (auto &e : emoji_db) {
-    std::string desc = e.description;
-    std::string kw = e.keywords;
-    std::transform(desc.begin(), desc.end(), desc.begin(), ::tolower);
-    std::transform(kw.begin(), kw.end(), kw.begin(), ::tolower);
-
-    std::vector<std::string> kw_tokens;
-    std::istringstream kw_stream(kw);
-    std::string token;
-    while (std::getline(kw_stream, token, '|')) {
-      token.erase(0, token.find_first_not_of(" \t"));
-      token.erase(token.find_last_not_of(" \t") + 1);
-      if (!token.empty())
-        kw_tokens.push_back(token);
-    }
+  for (size_t i = 0; i < emoji_db.size(); ++i) {
+    const auto &index_entry = search_index[i];
+    const std::string &desc = index_entry.description;
+    const auto &kw_tokens = index_entry.keywords;
 
     int weight = 0;
 
@@ -343,7 +601,7 @@ EmojiManager::find_by_query(std::string query) {
     if (weight == 0)
       continue;
 
-    matched_emojis.push_back({&e, weight});
+    matched_emojis.push_back({&emoji_db[i], weight});
   }
 
   std::stable_sort(matched_emojis.begin(), matched_emojis.end(),

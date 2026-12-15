@@ -1,4 +1,5 @@
 #include "windows/SettingsWindow.hpp"
+#include "EmojiManager.hpp"
 #include "config.h"
 
 static const std::array<Glib::ustring, 6> SKIN_TONE_LABELS = {
@@ -262,6 +263,21 @@ void SettingsWindow::setup_appearance_section() {
                          "Default skin tone used for emojis that support it",
                          m_skin_tone_dropdown));
 
+  std::vector<Glib::ustring> language_labels;
+  language_labels.push_back("System default");
+  m_language_codes.push_back("");
+  for (const auto &language : EmojiManager::get_instance().get_languages()) {
+    language_labels.push_back(language.label);
+    m_language_codes.push_back(language.code);
+  }
+  auto language_model = Gtk::StringList::create(language_labels);
+  m_emoji_language_dropdown.set_model(language_model);
+  m_emoji_language_dropdown.set_valign(Gtk::Align::CENTER);
+  list->append(*make_row(
+      "Emoji language",
+      "Language used for emoji descriptions and search keywords",
+      m_emoji_language_dropdown));
+
   m_column_spin.set_range(3, 10);
   m_column_spin.set_increments(1, 2);
   m_column_spin.set_numeric(true);
@@ -360,5 +376,21 @@ void SettingsWindow::setup_bindings() {
         settings->set_enum(
             "default-tab",
             static_cast<int>(m_default_tab_dropdown.get_selected()));
+      });
+
+  std::string current_language = settings->get_string("emoji-language");
+  guint language_index = 0;
+  for (size_t i = 0; i < m_language_codes.size(); ++i) {
+    if (m_language_codes[i] == current_language) {
+      language_index = static_cast<guint>(i);
+      break;
+    }
+  }
+  m_emoji_language_dropdown.set_selected(language_index);
+  m_emoji_language_dropdown.property_selected().signal_changed().connect(
+      [this, settings]() {
+        guint selected = m_emoji_language_dropdown.get_selected();
+        if (selected < m_language_codes.size())
+          settings->set_string("emoji-language", m_language_codes[selected]);
       });
 }

@@ -16,7 +16,7 @@
 class EmojiWindow : public Gtk::Window {
 public:
   EmojiWindow();
-  virtual ~EmojiWindow() = default;
+  virtual ~EmojiWindow();
   void reset_data();
 
 protected:
@@ -61,12 +61,14 @@ protected:
   Gtk::WindowHandle m_handle;
   Glib::RefPtr<Gtk::GestureDrag> m_window_drag_gesture;
   bool m_emoji_drag_armed = false;
+  sigc::connection m_language_setting_connection;
   sigc::connection m_search_timeout;
   sigc::connection m_render_idle;
   std::vector<EmojiManager::EmojiEntry> m_pending_emojis;
   size_t m_pending_index = 0;
   int m_pending_columns = 0;
   void hide_or_quit();
+  void refresh_current_view();
   void set_active_tab(size_t tab_index);
   void populate_current_tab();
   void populate_grid_recent();

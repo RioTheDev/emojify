@@ -1,0 +1,17 @@
+en|English
+ar|العربية
+de|Deutsch
+es|Español
+fr|Français
+hi|हिन्दी
+it|Italiano
+ja|日本語
+ko|한국어
+nl|Nederlands
+pl|Polski
+pt|Português
+ru|Русский
+tr|Türkçe
+uk|Українська
+zh|简体中文
+zh_Hant|繁體中文

@@ -183,11 +183,25 @@ EmojiWindow::EmojiWindow()
     toggle_favorite(emoji);
   });
 
+  EmojiManager::get_instance().set_language(
+      SettingsManager::get_instance().get_emoji_language());
+  m_language_setting_connection =
+      SettingsManager::get_instance()
+          .get_settings()
+          ->signal_changed("emoji-language")
+          .connect([this](const Glib::ustring &) {
+            EmojiManager::get_instance().set_language(
+                SettingsManager::get_instance().get_emoji_language());
+            refresh_current_view();
+          });
+
   EmojiManager::get_instance().load_recents();
   EmojiManager::get_instance().load_favorites();
   populate_grid_recent();
   m_search_entry.set_key_capture_widget(*this);
 }
+
+EmojiWindow::~EmojiWindow() { m_language_setting_connection.disconnect(); }
 
 void EmojiWindow::hide_or_quit() {
   if (SettingsManager::get_instance().get_run_in_background()) {
@@ -201,6 +215,8 @@ void EmojiWindow::hide_or_quit() {
 }
 
 void EmojiWindow::reset_data() {
+  EmojiManager::get_instance().set_language(
+      SettingsManager::get_instance().get_emoji_language());
   EmojiManager::get_instance().load_favorites();
 
   size_t target_tab = static_cast<size_t>(
@@ -290,7 +306,8 @@ void EmojiWindow::create_emoji_button(EmojiManager::EmojiEntry e, size_t col,
                                       size_t row, bool reorderable) {
   auto button =
       Gtk::make_managed<Gtk::Button>(EmojiManager::get_display_character(e));
-  std::string tooltip = e.description;
+  std::string tooltip =
+      EmojiManager::get_instance().get_localized_description(e);
   if (EmojiManager::get_instance().is_favorite(e.character))
     tooltip += " ⭐";
   button->set_tooltip_text(tooltip);
@@ -558,9 +575,17 @@ void EmojiWindow::on_emoji_clicked(EmojiManager::EmojiEntry e) {
         SettingsManager::get_instance().get_timeout_ms());
   }
 }
+void EmojiWindow::refresh_current_view() {
+  std::string query = m_search_entry.get_text();
+  if (query.empty() || query.size() <= 1) {
+    populate_current_tab();
+    return;
+  }
+  render_search_results(EmojiManager::get_instance().find_by_query(query));
+}
+
 void EmojiWindow::on_search_changed() {
   std::string query = m_search_entry.get_text();
-  std::transform(query.begin(), query.end(), query.begin(), ::tolower);
   m_search_entry.grab_focus();
 
   if (m_search_timeout)

@@ -3,5 +3,22 @@
   <gresource prefix="/xyz/riothedev/emojify">
     <file compressed="true">data/css/style.css</file>
     <file>data/emoji/emoji_data.bin</file>
+    <file>data/emoji/languages.txt</file>
+    <file compressed="true">data/emoji/locales/ar.bin</file>
+    <file compressed="true">data/emoji/locales/de.bin</file>
+    <file compressed="true">data/emoji/locales/es.bin</file>
+    <file compressed="true">data/emoji/locales/fr.bin</file>
+    <file compressed="true">data/emoji/locales/hi.bin</file>
+    <file compressed="true">data/emoji/locales/it.bin</file>
+    <file compressed="true">data/emoji/locales/ja.bin</file>
+    <file compressed="true">data/emoji/locales/ko.bin</file>
+    <file compressed="true">data/emoji/locales/nl.bin</file>
+    <file compressed="true">data/emoji/locales/pl.bin</file>
+    <file compressed="true">data/emoji/locales/pt.bin</file>
+    <file compressed="true">data/emoji/locales/ru.bin</file>
+    <file compressed="true">data/emoji/locales/tr.bin</file>
+    <file compressed="true">data/emoji/locales/uk.bin</file>
+    <file compressed="true">data/emoji/locales/zh.bin</file>
+    <file compressed="true">data/emoji/locales/zh_Hant.bin</file>
   </gresource>
 </gresources>

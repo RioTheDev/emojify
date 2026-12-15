@@ -57,5 +57,9 @@
       <default>'recents'</default>
       <summary>Default tab shown when the window opens</summary>
     </key>
+    <key name="emoji-language" type="s">
+      <default>''</default>
+      <summary>Language used for emoji descriptions and search keywords</summary>
+    </key>
   </schema>
 </schemalist>

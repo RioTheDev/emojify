@@ -16,6 +16,7 @@ public:
   int get_skin_tone() const;
   int get_columns() const;
   int get_default_tab() const;
+  std::string get_emoji_language() const;
   bool get_paste_on_select() const;
   bool get_run_in_background() const;
   bool get_multi_emoji() const;
@@ -23,6 +24,7 @@ public:
   void set_timeout_ms(int ms);
   void set_skin_tone(int tone);
   void set_default_tab(int tab);
+  void set_emoji_language(const std::string &language);
   void set_paste_on_select(bool value);
   void set_run_in_background(bool value);
   void set_multi_emoji(bool value);
@@ -37,6 +39,7 @@ private:
   const Glib::ustring KEY_COLUMNS = "columns";
   const Glib::ustring KEY_SKIN_TONE = "skin-tone";
   const Glib::ustring KEY_DEFAULT_TAB = "default-tab";
+  const Glib::ustring KEY_EMOJI_LANGUAGE = "emoji-language";
   const Glib::ustring KEY_PASTE = "paste-on-select";
   const Glib::ustring KEY_RUN_IN_BG = "run-in-background";
   const Glib::ustring KEY_MULTI_EMOJI = "multi-emoji";

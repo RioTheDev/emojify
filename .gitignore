@@ -2,6 +2,8 @@ build
 tools/en.xml
 tools/emoji-test.txt
 tools/emoji_data.bin
+tools/cldr/
+tools/__pycache__/
 .vscode
 .flatpak-builder
 repo

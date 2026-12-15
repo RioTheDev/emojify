@@ -19,6 +19,10 @@ int SettingsManager::get_default_tab() const {
   return m_settings->get_enum(KEY_DEFAULT_TAB);
 }
 
+std::string SettingsManager::get_emoji_language() const {
+  return m_settings->get_string(KEY_EMOJI_LANGUAGE);
+}
+
 void SettingsManager::set_timeout_ms(int ms) {
   m_settings->set_int(KEY_TIMEOUT, ms);
 }
@@ -27,6 +31,10 @@ void SettingsManager::set_skin_tone(int skintone) {
 }
 void SettingsManager::set_default_tab(int tab) {
   m_settings->set_enum(KEY_DEFAULT_TAB, tab);
+}
+
+void SettingsManager::set_emoji_language(const std::string &language) {
+  m_settings->set_string(KEY_EMOJI_LANGUAGE, language);
 }
 
 bool SettingsManager::get_paste_on_select() const {
