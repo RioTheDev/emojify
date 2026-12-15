@@ -330,8 +330,14 @@ void EmojiWindow::on_emoji_clicked(EmojiManager::EmojiEntry e) {
 
     try {
       auto dbus = Gio::DBus::Connection::get_sync(Gio::DBus::BusType::SESSION);
-      dbus->emit_signal("/xyz/riothedev/EmojifyBridge",
+  dbus->emit_signal("/xyz/riothedev/EmojifyBridge",
                         "xyz.riothedev.EmojifyBridge", "EmojiSelected", "",
+                        Glib::VariantContainerBase::create_tuple(
+                            {Glib::Variant<Glib::ustring>::create(to_paste)}));
+  
+      dbus->emit_signal("/org/gnome/Shell/Extensions/EmojifyBridge",
+                        "org.gnome.Shell.Extensions.EmojifyBridge",
+                        "EmojiSelected", "",
                         Glib::VariantContainerBase::create_tuple(
                             {Glib::Variant<Glib::ustring>::create(to_paste)}));
     } catch (const Glib::Error& err) {
