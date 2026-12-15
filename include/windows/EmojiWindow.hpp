@@ -66,6 +66,7 @@ protected:
   std::vector<EmojiManager::EmojiEntry> m_pending_emojis;
   size_t m_pending_index = 0;
   int m_pending_columns = 0;
+  void hide_or_quit();
   void set_active_tab(size_t tab_index);
   void populate_current_tab();
   void populate_grid_recent();

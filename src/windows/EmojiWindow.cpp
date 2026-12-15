@@ -20,6 +20,12 @@ EmojiWindow::EmojiWindow()
   set_title("Emojify");
   set_default_size(300, 400);
   set_hide_on_close(true);
+  signal_close_request().connect(
+      [this]() -> bool {
+        hide_or_quit();
+        return true;
+      },
+      false);
   create_titlebar();
   set_child(m_handle);
 
@@ -29,7 +35,7 @@ EmojiWindow::EmojiWindow()
   controller->signal_key_pressed().connect(
       [this](guint keyval, guint keycode, Gdk::ModifierType state) {
         if (keyval == GDK_KEY_Escape) {
-          this->hide();
+          hide_or_quit();
           return true;
         }
 
@@ -183,6 +189,17 @@ EmojiWindow::EmojiWindow()
   m_search_entry.set_key_capture_widget(*this);
 }
 
+void EmojiWindow::hide_or_quit() {
+  if (SettingsManager::get_instance().get_run_in_background()) {
+    hide();
+    return;
+  }
+  if (auto app = get_application())
+    app->quit();
+  else
+    hide();
+}
+
 void EmojiWindow::reset_data() {
   EmojiManager::get_instance().load_favorites();
 
@@ -233,7 +250,7 @@ void EmojiWindow::create_titlebar() {
   m_close_btn.set_icon_name("window-close-symbolic");
   m_close_btn.add_css_class("close-btn");
   m_close_btn.set_valign(Gtk::Align::CENTER);
-  m_close_btn.signal_clicked().connect([this]() { hide(); });
+  m_close_btn.signal_clicked().connect([this]() { hide_or_quit(); });
   m_titlebar.append(m_close_btn);
 
   handle->set_child(m_titlebar);
@@ -526,7 +543,7 @@ void EmojiWindow::on_emoji_clicked(EmojiManager::EmojiEntry e) {
       g_warning("%s", err.what());
     }
 
-    hide();
+    hide_or_quit();
     to_paste = "";
     return false;
   };

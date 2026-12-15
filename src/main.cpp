@@ -5,15 +5,37 @@
 #include <gtkmm/cssprovider.h>
 #include <windows/EmojiWindow.hpp>
 
-void on_app_activate(Glib::RefPtr<Gtk::Application> app) {
-  static EmojiWindow *window = nullptr;
-  if (!window) {
-    EmojiManager::get_instance().load_binary();
-    window = new EmojiWindow();
-    app->add_window(*window);
+namespace {
+Glib::RefPtr<Gtk::Application> g_app;
+EmojiWindow *g_window = nullptr;
+bool g_holding_for_background = false;
+
+void sync_background_hold() {
+  bool should_hold =
+      SettingsManager::get_instance().get_run_in_background();
+  if (!should_hold && g_window && g_window->get_visible())
+    should_hold = true;
+
+  if (should_hold && !g_holding_for_background) {
+    g_app->hold();
+    g_holding_for_background = true;
+  } else if (!should_hold && g_holding_for_background) {
+    g_app->release();
+    g_holding_for_background = false;
   }
-  window->reset_data();
-  window->present();
+}
+} // namespace
+
+void on_app_activate(Glib::RefPtr<Gtk::Application> app) {
+  if (!g_window) {
+    EmojiManager::get_instance().load_binary();
+    g_window = new EmojiWindow();
+    app->add_window(*g_window);
+    g_window->property_visible().signal_changed().connect(
+        []() { sync_background_hold(); });
+  }
+  g_window->reset_data();
+  g_window->present();
 }
 void apply_styles() {
   auto css_provider = Gtk::CssProvider::create();
@@ -26,34 +48,18 @@ void apply_styles() {
 }
 int main(int argc, char *argv[]) {
   adw_init();
-  auto app = Gtk::Application::create("xyz.riothedev.emojify");
+  g_app = Gtk::Application::create("xyz.riothedev.emojify");
 
-  app->signal_startup().connect([app]() {
+  g_app->signal_startup().connect([app = g_app]() {
     apply_styles();
-
-    static bool is_holding_for_bg = false;
-
-    if (SettingsManager::get_instance().get_run_in_background()) {
-      app->hold();
-    }
     SettingsManager::get_instance()
         .get_settings()
         ->signal_changed("run-in-background")
-        .connect([app](const Glib::ustring &) {
-          bool should_run_bg =
-              SettingsManager::get_instance().get_run_in_background();
-
-          if (should_run_bg && !is_holding_for_bg) {
-            app->hold();
-            is_holding_for_bg = true;
-          } else if (!should_run_bg && is_holding_for_bg) {
-            app->release();
-            is_holding_for_bg = false;
-          }
-        });
+        .connect([](const Glib::ustring &) { sync_background_hold(); });
+    sync_background_hold();
   });
+  g_app->signal_activate().connect(
+      [app = g_app]() { on_app_activate(app); });
 
-  app->signal_activate().connect([app]() { on_app_activate(app); });
-
-  return app->run(argc, argv);
+  return g_app->run(argc, argv);
 }
