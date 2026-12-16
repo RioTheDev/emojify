@@ -1,5 +1,5 @@
 project('emojify', 'cpp',
-  version: '1.5.0',
+  version: '1.6.0',
   default_options: [
     'cpp_std=c++20',
     'warning_level=2' 
