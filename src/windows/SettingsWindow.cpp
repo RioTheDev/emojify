@@ -55,8 +55,9 @@ SettingsWindow::ExtensionStatus SettingsWindow::get_emojify_status() {
         Glib::Variant<Glib::ustring>::create(EXTENSION_UUID));
 
     auto result =
-        bus->call_sync("/org/gnome/Shell", "org.gnome.Shell.Extensions",
-                       "GetExtensionInfo", parameters, "org.gnome.Shell");
+        bus->call_sync("/org/gnome/Shell/Extensions",
+                       "org.gnome.Shell.Extensions", "GetExtensionInfo",
+                       parameters, "org.gnome.Shell.Extensions");
 
     Glib::Variant<std::map<Glib::ustring, Glib::VariantBase>> info_variant;
     result.get_child(info_variant, 0);
@@ -194,6 +195,8 @@ void SettingsWindow::refresh_extension_status() {
 
   if (!status.error_details.empty())
     m_status_badge->set_tooltip_text(status.error_details);
+  else
+    m_status_badge->set_tooltip_text("");
 
   bool installed = status.state == ExtensionState::ENABLED;
   m_ext_btn->set_sensitive(!installed);
