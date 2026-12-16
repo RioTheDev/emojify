@@ -1,4 +1,8 @@
+#define GDK_DISABLE_DEPRECATION_WARNINGS
 #include "windows/EmojiWindow.hpp"
+
+#include <gdk/x11/gdkx.h>
+#include <X11/Xatom.h>
 
 #include <gtkmm/dragsource.h>
 #include <gtkmm/droptarget.h>
@@ -17,6 +21,53 @@
 #include "PlatformUtils.hpp"
 #include "SettingsManager.hpp"
 #include "giomm.h"
+
+namespace {
+struct X11Rect {
+  int x = 0;
+  int y = 0;
+  int width = 0;
+  int height = 0;
+};
+
+bool read_cardinal_property(Display *display, Window window, const char *name,
+                            long offset, unsigned long length,
+                            std::vector<long> &values) {
+  const Atom atom = XInternAtom(display, name, True);
+  if (atom == None)
+    return false;
+
+  Atom actual_type = None;
+  int actual_format = 0;
+  unsigned long items = 0;
+  unsigned long bytes_after = 0;
+  unsigned char *data = nullptr;
+  const int result = XGetWindowProperty(
+      display, window, atom, offset, static_cast<long>(length), False,
+      XA_CARDINAL, &actual_type, &actual_format, &items, &bytes_after, &data);
+  if (result != Success || data == nullptr)
+    return false;
+
+  const bool valid =
+      actual_type == XA_CARDINAL && actual_format == 32 && items > 0;
+  if (valid) {
+    const long *long_values = reinterpret_cast<const long *>(data);
+    values.assign(long_values, long_values + items);
+  }
+  XFree(data);
+  return valid;
+}
+
+X11Rect intersect_rects(const X11Rect &a, const X11Rect &b) {
+  const int left = std::max(a.x, b.x);
+  const int top = std::max(a.y, b.y);
+  const int right = std::min(a.x + a.width, b.x + b.width);
+  const int bottom = std::min(a.y + a.height, b.y + b.height);
+  if (right <= left || bottom <= top)
+    return a;
+  return {left, top, right - left, bottom - top};
+}
+} // namespace
 
 EmojiWindow::EmojiWindow()
     : m_titlebar(Gtk::Orientation::HORIZONTAL),
@@ -199,13 +250,206 @@ EmojiWindow::EmojiWindow()
             refresh_current_view();
           });
 
+  signal_map().connect([this]() {
+    Glib::signal_idle().connect_once([this]() {
+      if (get_visible())
+        apply_window_position();
+      if (m_window_position_hidden) {
+        Glib::signal_timeout().connect_once(
+            [this]() {
+              if (m_window_position_hidden) {
+                set_opacity(1.0);
+                m_window_position_hidden = false;
+              }
+            },
+            16);
+      }
+    });
+  });
+  m_window_position_connection =
+      SettingsManager::get_instance()
+          .get_settings()
+          ->signal_changed("window-position")
+          .connect([this](const Glib::ustring &) {
+            if (get_visible())
+              apply_window_position();
+          });
+
   EmojiManager::get_instance().load_recents();
   EmojiManager::get_instance().load_favorites();
   populate_grid_recent();
   m_search_entry.set_key_capture_widget(*this);
 }
 
-EmojiWindow::~EmojiWindow() { m_language_setting_connection.disconnect(); }
+EmojiWindow::~EmojiWindow() {
+  m_language_setting_connection.disconnect();
+  m_window_position_connection.disconnect();
+}
+
+void EmojiWindow::prepare_window_position() {
+  if (!PlatformUtils::is_x11_session() ||
+      SettingsManager::get_instance().get_window_position() <= 0)
+    return;
+
+  set_opacity(0.0);
+  m_window_position_hidden = true;
+  Gtk::Widget::realize();
+  apply_window_position(true);
+}
+
+void EmojiWindow::apply_window_position(bool set_initial_hint) {
+  if (!PlatformUtils::is_x11_session())
+    return;
+
+  const int position = SettingsManager::get_instance().get_window_position();
+  if (position <= 0)
+    return;
+
+  auto display = get_display();
+  auto surface = get_surface();
+  if (!display || !surface || !GDK_IS_X11_DISPLAY(display->gobj()))
+    return;
+
+  Display *xdisplay = gdk_x11_display_get_xdisplay(display->gobj());
+  const ::Window xid = gdk_x11_surface_get_xid(surface->gobj());
+  if (!xdisplay || xid == 0)
+    return;
+
+  const ::Window root = DefaultRootWindow(xdisplay);
+  int pointer_x = 0;
+  int pointer_y = 0;
+  bool has_pointer = false;
+  ::Window root_return = 0;
+  ::Window child_return = 0;
+  int window_x = 0;
+  int window_y = 0;
+  unsigned int mask = 0;
+  has_pointer =
+      XQueryPointer(xdisplay, root, &root_return, &child_return, &pointer_x,
+                    &pointer_y, &window_x, &window_y, &mask) != False;
+
+  GListModel *monitors = gdk_display_get_monitors(display->gobj());
+  X11Rect monitor_rect;
+  bool have_monitor = false;
+  const guint monitor_count = g_list_model_get_n_items(monitors);
+  for (guint i = 0; i < monitor_count; ++i) {
+    GdkMonitor *monitor =
+        GDK_MONITOR(g_list_model_get_item(monitors, i));
+    if (!monitor)
+      continue;
+    GdkRectangle geometry;
+    gdk_monitor_get_geometry(monitor, &geometry);
+    g_object_unref(monitor);
+
+    const X11Rect rect{geometry.x, geometry.y, geometry.width, geometry.height};
+    if (!have_monitor) {
+      monitor_rect = rect;
+      have_monitor = true;
+    }
+    if (has_pointer && pointer_x >= rect.x &&
+        pointer_x < rect.x + rect.width && pointer_y >= rect.y &&
+        pointer_y < rect.y + rect.height) {
+      monitor_rect = rect;
+      break;
+    }
+  }
+  if (!have_monitor)
+    return;
+
+  X11Rect work_area = monitor_rect;
+  long desktop = 0;
+  std::vector<long> values;
+  if (read_cardinal_property(xdisplay, root, "_NET_CURRENT_DESKTOP", 0, 1,
+                             values) &&
+      !values.empty() && values[0] >= 0) {
+    desktop = values[0];
+  }
+  if (read_cardinal_property(xdisplay, root, "_NET_WORKAREA", desktop * 4, 4,
+                             values) &&
+      values.size() >= 4) {
+    const X11Rect wm_work_area{static_cast<int>(values[0]),
+                               static_cast<int>(values[1]),
+                               static_cast<int>(values[2]),
+                               static_cast<int>(values[3])};
+    work_area = intersect_rects(monitor_rect, wm_work_area);
+  }
+
+  int window_width = get_width();
+  int window_height = get_height();
+  if (window_width <= 1)
+    window_width = 300;
+  if (window_height <= 1)
+    window_height = 400;
+
+  constexpr int margin = 16;
+  const int left = work_area.x + margin;
+  const int right =
+      work_area.x + work_area.width - window_width - margin;
+  const int top = work_area.y + margin;
+  const int bottom =
+      work_area.y + work_area.height - window_height - margin;
+  const int center_x =
+      work_area.x + (work_area.width - window_width) / 2;
+  const int center_y =
+      work_area.y + (work_area.height - window_height) / 2;
+
+  int x = left;
+  int y = top;
+  switch (position) {
+  case 1:
+    break;
+  case 2:
+    x = center_x;
+    break;
+  case 3:
+    x = right;
+    break;
+  case 4:
+    y = center_y;
+    break;
+  case 5:
+    x = center_x;
+    y = center_y;
+    break;
+  case 6:
+    x = right;
+    y = center_y;
+    break;
+  case 7:
+    y = bottom;
+    break;
+  case 8:
+    x = center_x;
+    y = bottom;
+    break;
+  case 9:
+    x = right;
+    y = bottom;
+    break;
+  default:
+    return;
+  }
+
+  const int max_x = std::max(work_area.x, work_area.x + work_area.width -
+                                                window_width);
+  const int max_y = std::max(work_area.y, work_area.y + work_area.height -
+                                                window_height);
+  x = std::clamp(x, work_area.x, max_x);
+  y = std::clamp(y, work_area.y, max_y);
+
+  if (set_initial_hint) {
+    XSizeHints hints{};
+    long supplied = 0;
+    XGetWMNormalHints(xdisplay, xid, &hints, &supplied);
+    hints.flags |= USPosition;
+    hints.x = x;
+    hints.y = y;
+    XSetWMNormalHints(xdisplay, xid, &hints);
+  }
+
+  XMoveWindow(xdisplay, xid, x, y);
+  XSync(xdisplay, False);
+}
 
 void EmojiWindow::capture_x11_target() {
   m_x11_target_window.clear();

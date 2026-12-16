@@ -10,6 +10,19 @@
     <value nick="dark" value="5"/>
   </enum>
 
+  <enum id="xyz.riothedev.emojify.WindowPosition">
+    <value nick="system" value="0"/>
+    <value nick="top-left" value="1"/>
+    <value nick="top-center" value="2"/>
+    <value nick="top-right" value="3"/>
+    <value nick="middle-left" value="4"/>
+    <value nick="center" value="5"/>
+    <value nick="middle-right" value="6"/>
+    <value nick="bottom-left" value="7"/>
+    <value nick="bottom-center" value="8"/>
+    <value nick="bottom-right" value="9"/>
+  </enum>
+
   <enum id="xyz.riothedev.emojify.DefaultTab">
     <value nick="recents" value="0"/>
     <value nick="favorites" value="1"/>
@@ -60,6 +73,10 @@
     <key name="emoji-language" type="s">
       <default>''</default>
       <summary>Language used for emoji descriptions and search keywords</summary>
+    </key>
+    <key name="window-position" enum="xyz.riothedev.emojify.WindowPosition">
+      <default>'center'</default>
+      <summary>Where the Emojify window opens on X11</summary>
     </key>
   </schema>
 </schemalist>

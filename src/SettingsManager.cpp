@@ -19,6 +19,10 @@ int SettingsManager::get_default_tab() const {
   return m_settings->get_enum(KEY_DEFAULT_TAB);
 }
 
+int SettingsManager::get_window_position() const {
+  return m_settings->get_enum(KEY_WINDOW_POSITION);
+}
+
 std::string SettingsManager::get_emoji_language() const {
   return m_settings->get_string(KEY_EMOJI_LANGUAGE);
 }
@@ -31,6 +35,10 @@ void SettingsManager::set_skin_tone(int skintone) {
 }
 void SettingsManager::set_default_tab(int tab) {
   m_settings->set_enum(KEY_DEFAULT_TAB, tab);
+}
+
+void SettingsManager::set_window_position(int position) {
+  m_settings->set_enum(KEY_WINDOW_POSITION, position);
 }
 
 void SettingsManager::set_emoji_language(const std::string &language) {

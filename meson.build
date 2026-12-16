@@ -20,6 +20,7 @@ configure_file(
 gtkmm_dep = dependency('gtkmm-4.0')
 glib_dep = dependency('glibmm-2.68')
 giomm_dep = dependency('giomm-2.68')
+x11_dep = dependency('x11')
 gnome = import('gnome')
 adwaita_dep = dependency('libadwaita-1')
 

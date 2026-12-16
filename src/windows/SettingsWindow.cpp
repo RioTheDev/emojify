@@ -19,6 +19,11 @@ static const std::array<Glib::ustring, 11> DEFAULT_TAB_LABELS = {
     "Symbols",
     "Flags"};
 
+static const std::array<Glib::ustring, 10> WINDOW_POSITION_LABELS = {
+    "System default", "Top left",     "Top center",    "Top right",
+    "Middle left",    "Center",       "Middle right",  "Bottom left",
+    "Bottom center",  "Bottom right"};
+
 static constexpr const char *EXTENSION_URL =
     "https://extensions.gnome.org/extension/9987/emojify-bridge/";
 static constexpr const char *EXTENSION_UUID = "emojify-extension@riothedev.xyz";
@@ -315,6 +320,20 @@ void SettingsWindow::setup_appearance_section() {
   m_column_row =
       make_row("Columns", "Number of columns in the emoji grid", m_column_spin);
   list->append(*m_column_row);
+
+  auto position_model = Gtk::StringList::create(std::vector<Glib::ustring>(
+      WINDOW_POSITION_LABELS.begin(), WINDOW_POSITION_LABELS.end()));
+  m_window_position_dropdown.set_model(position_model);
+  m_window_position_dropdown.set_valign(Gtk::Align::CENTER);
+  auto *position_row = make_row(
+      "Window position",
+      PlatformUtils::is_x11_session()
+          ? "Where the Emojify window opens on screen"
+          : "Only available on X11; Wayland controls window placement",
+      m_window_position_dropdown);
+  list->append(*position_row);
+  if (!PlatformUtils::is_x11_session())
+    m_window_position_dropdown.set_sensitive(false);
 }
 
 void SettingsWindow::setup_system_section() {
@@ -405,6 +424,15 @@ void SettingsWindow::setup_bindings() {
         settings->set_enum(
             "default-tab",
             static_cast<int>(m_default_tab_dropdown.get_selected()));
+      });
+
+  m_window_position_dropdown.set_selected(
+      settings->get_enum("window-position"));
+  m_window_position_dropdown.property_selected().signal_changed().connect(
+      [this, settings]() {
+        settings->set_enum(
+            "window-position",
+            static_cast<int>(m_window_position_dropdown.get_selected()));
       });
 
   std::string current_language = settings->get_string("emoji-language");
