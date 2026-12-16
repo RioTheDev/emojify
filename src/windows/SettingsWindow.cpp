@@ -1,5 +1,6 @@
 #include "windows/SettingsWindow.hpp"
 #include "EmojiManager.hpp"
+#include "PlatformUtils.hpp"
 #include "config.h"
 
 static const std::array<Glib::ustring, 6> SKIN_TONE_LABELS = {
@@ -136,6 +137,26 @@ Gtk::ListBoxRow *SettingsWindow::make_row(const Glib::ustring &title,
   return row;
 }
 void SettingsWindow::refresh_extension_status() {
+  if (PlatformUtils::is_x11_session()) {
+    const bool has_xdotool = PlatformUtils::has_xdotool();
+    m_status_badge->set_text(has_xdotool ? "● Built-in"
+                                         : "● xdotool missing");
+    for (auto cls : {"success", "warning", "error"})
+      m_status_badge->get_style_context()->remove_class(cls);
+    m_status_badge->get_style_context()->add_class(has_xdotool ? "success"
+                                                               : "warning");
+
+    const Glib::ustring tooltip =
+        has_xdotool
+            ? "Uses xdotool to paste into the previously focused window"
+            : "Install xdotool to enable automatic pasting on X11";
+    m_status_badge->set_tooltip_text(tooltip);
+    m_paste_row->set_tooltip_text(tooltip);
+    if (m_ext_row)
+      m_ext_row->set_visible(false);
+    return;
+  }
+
   auto status = get_emojify_status();
 
   Glib::ustring badge_text;
@@ -171,6 +192,8 @@ void SettingsWindow::refresh_extension_status() {
 
   bool installed = status.state == ExtensionState::ENABLED;
   m_ext_btn->set_sensitive(!installed);
+  if (m_ext_row)
+    m_ext_row->set_visible(true);
 
   m_paste_row->set_tooltip_text(
       status.is_enabled ? "Extension is active — paste on select is available"
@@ -189,7 +212,8 @@ void SettingsWindow::refresh_extension_status() {
   m_ext_btn->set_sensitive(!installed);
 }
 void SettingsWindow::setup_extension_section() {
-  auto *list = make_section("Extension");
+  const bool is_x11 = PlatformUtils::is_x11_session();
+  auto *list = make_section(is_x11 ? "Automatic Paste" : "Extension");
 
   auto *paste_box =
       Gtk::make_managed<Gtk::Box>(Gtk::Orientation::HORIZONTAL, 8);
@@ -205,8 +229,10 @@ void SettingsWindow::setup_extension_section() {
 
   m_paste_row =
       make_row("Paste automatically",
-               "Paste the selected emoji directly into the focused window "
-               "(requires the GNOME Shell extension)",
+               is_x11 ? "Paste the selected emoji directly into the focused "
+                        "window (uses xdotool)"
+                      : "Paste the selected emoji directly into the focused "
+                        "window (requires the GNOME Shell extension)",
                *paste_box);
   list->append(*m_paste_row);
 
@@ -217,10 +243,13 @@ void SettingsWindow::setup_extension_section() {
                                          Glib::RefPtr<Gio::AppLaunchContext>());
   });
 
-  list->append(
-      *make_row("GNOME Shell Extension",
-                "Required for automatic pasting — opens extensions.gnome.org",
-                *m_ext_btn));
+  m_ext_row =
+      make_row("GNOME Shell Extension",
+               "Required for automatic pasting — opens extensions.gnome.org",
+               *m_ext_btn);
+  list->append(*m_ext_row);
+  if (is_x11)
+    m_ext_row->set_visible(false);
 
   refresh_extension_status();
 }

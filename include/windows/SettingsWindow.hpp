@@ -40,6 +40,7 @@ private:
   Gtk::Label *m_status_badge = nullptr;
   Gtk::Button *m_ext_btn = nullptr;
   Gtk::ListBoxRow *m_paste_row = nullptr;
+  Gtk::ListBoxRow *m_ext_row = nullptr;
 
   void refresh_extension_status();
   ExtensionStatus get_emojify_status();

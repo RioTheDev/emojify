@@ -6,11 +6,15 @@
 #include <gtkmm/eventcontrollerlegacy.h>
 #include <gtkmm/gestureclick.h>
 #include <gtkmm/windowhandle.h>
+#include <glibmm/main.h>
+#include <glibmm/spawn.h>
 
 #include <algorithm>
+#include <cctype>
 #include <iostream>
 
 #include "EmojiManager.hpp"
+#include "PlatformUtils.hpp"
 #include "SettingsManager.hpp"
 #include "giomm.h"
 
@@ -202,6 +206,78 @@ EmojiWindow::EmojiWindow()
 }
 
 EmojiWindow::~EmojiWindow() { m_language_setting_connection.disconnect(); }
+
+void EmojiWindow::capture_x11_target() {
+  m_x11_target_window.clear();
+  if (!PlatformUtils::is_x11_session() || !PlatformUtils::has_xdotool())
+    return;
+
+  std::string output;
+  std::string error;
+  int wait_status = 0;
+  try {
+    Glib::spawn_sync("", {"xdotool", "getactivewindow"},
+                     Glib::SpawnFlags::SEARCH_PATH, {}, &output, &error,
+                     &wait_status);
+  } catch (const Glib::Error &) {
+    return;
+  }
+
+  if (!g_spawn_check_wait_status(wait_status, nullptr))
+    return;
+
+  while (!output.empty() &&
+         (output.back() == '\n' || output.back() == '\r' ||
+          output.back() == ' ' || output.back() == '\t'))
+    output.pop_back();
+
+  if (output.empty() ||
+      !std::all_of(output.begin(), output.end(),
+                   [](unsigned char c) { return std::isdigit(c) != 0; }))
+    return;
+
+  m_x11_target_window = output;
+}
+
+void EmojiWindow::paste_x11(const std::string &text) {
+  auto display = Gdk::Display::get_default();
+  if (!display) {
+    hide_or_quit();
+    return;
+  }
+
+  display->get_clipboard()->set_text(text);
+
+  if (!SettingsManager::get_instance().get_paste_on_select() ||
+      !PlatformUtils::has_xdotool() || m_x11_target_window.empty()) {
+    hide_or_quit();
+    return;
+  }
+
+  const std::vector<std::string> args = {
+      "xdotool",          "windowactivate", "--sync", m_x11_target_window,
+      "key",              "--clearmodifiers", "ctrl+v"};
+
+  Glib::Pid pid = 0;
+  try {
+    Glib::spawn_async(
+        "", args,
+        Glib::SpawnFlags::SEARCH_PATH | Glib::SpawnFlags::DO_NOT_REAP_CHILD, {},
+        &pid);
+  } catch (const Glib::Error &err) {
+    g_warning("Failed to run xdotool: %s", err.what());
+    hide_or_quit();
+    return;
+  }
+
+  Glib::signal_child_watch().connect(
+      [this](Glib::Pid child_pid, int) {
+        Glib::spawn_close_pid(child_pid);
+        Glib::signal_timeout().connect_once(
+            [this]() { hide_or_quit(); }, 150);
+      },
+      pid);
+}
 
 void EmojiWindow::hide_or_quit() {
   if (SettingsManager::get_instance().get_run_in_background()) {
@@ -535,32 +611,33 @@ void EmojiWindow::on_emoji_clicked(EmojiManager::EmojiEntry e) {
   to_paste += EmojiManager::get_display_character(e);
 
   auto execute_logic = [this]() {
-    const char* session_type = std::getenv("XDG_SESSION_TYPE");
-
-    if (session_type && std::string(session_type) == "wayland") {
+    if (PlatformUtils::is_wayland_session()) {
       Glib::spawn_async("", {"wl-copy", "--", to_paste},
                         Glib::SpawnFlags::SEARCH_PATH);
+
+      try {
+        auto dbus =
+            Gio::DBus::Connection::get_sync(Gio::DBus::BusType::SESSION);
+        dbus->emit_signal(
+            "/xyz/riothedev/EmojifyBridge", "xyz.riothedev.EmojifyBridge",
+            "EmojiSelected", "",
+            Glib::VariantContainerBase::create_tuple(
+                {Glib::Variant<Glib::ustring>::create(to_paste)}));
+
+        dbus->emit_signal(
+            "/org/gnome/Shell/Extensions/EmojifyBridge",
+            "org.gnome.Shell.Extensions.EmojifyBridge", "EmojiSelected", "",
+            Glib::VariantContainerBase::create_tuple(
+                {Glib::Variant<Glib::ustring>::create(to_paste)}));
+      } catch (const Glib::Error &err) {
+        g_warning("%s", err.what());
+      }
+
+      hide_or_quit();
     } else {
-      Gdk::Display::get_default()->get_clipboard()->set_text(to_paste);
+      paste_x11(to_paste);
     }
 
-    try {
-      auto dbus = Gio::DBus::Connection::get_sync(Gio::DBus::BusType::SESSION);
-  dbus->emit_signal("/xyz/riothedev/EmojifyBridge",
-                        "xyz.riothedev.EmojifyBridge", "EmojiSelected", "",
-                        Glib::VariantContainerBase::create_tuple(
-                            {Glib::Variant<Glib::ustring>::create(to_paste)}));
-  
-      dbus->emit_signal("/org/gnome/Shell/Extensions/EmojifyBridge",
-                        "org.gnome.Shell.Extensions.EmojifyBridge",
-                        "EmojiSelected", "",
-                        Glib::VariantContainerBase::create_tuple(
-                            {Glib::Variant<Glib::ustring>::create(to_paste)}));
-    } catch (const Glib::Error& err) {
-      g_warning("%s", err.what());
-    }
-
-    hide_or_quit();
     to_paste = "";
     return false;
   };

@@ -34,6 +34,8 @@ void on_app_activate(Glib::RefPtr<Gtk::Application> app) {
     g_window->property_visible().signal_changed().connect(
         []() { sync_background_hold(); });
   }
+  if (!g_window->get_visible())
+    g_window->capture_x11_target();
   g_window->reset_data();
   g_window->present();
 }

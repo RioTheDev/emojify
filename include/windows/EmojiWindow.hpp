@@ -18,6 +18,7 @@ public:
   EmojiWindow();
   virtual ~EmojiWindow();
   void reset_data();
+  void capture_x11_target();
 
 protected:
   void create_titlebar();
@@ -61,6 +62,7 @@ protected:
   Gtk::WindowHandle m_handle;
   Glib::RefPtr<Gtk::GestureDrag> m_window_drag_gesture;
   bool m_emoji_drag_armed = false;
+  std::string m_x11_target_window;
   sigc::connection m_language_setting_connection;
   sigc::connection m_search_timeout;
   sigc::connection m_render_idle;
@@ -84,5 +86,6 @@ protected:
                            bool reorderable = false);
   void on_search_changed();
   void on_settings_clicked();
+  void paste_x11(const std::string &text);
   void on_emoji_clicked(EmojiManager::EmojiEntry e);
 };
