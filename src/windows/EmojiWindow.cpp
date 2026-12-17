@@ -254,6 +254,10 @@ EmojiWindow::EmojiWindow()
     Glib::signal_idle().connect_once([this]() {
       if (get_visible())
         apply_window_position();
+      if (!m_buttons.empty())
+        m_buttons[0]->grab_focus();
+      else
+        m_search_entry.grab_focus();
       if (m_window_position_hidden) {
         Glib::signal_timeout().connect_once(
             [this]() {
@@ -549,7 +553,6 @@ void EmojiWindow::reset_data() {
 
   set_active_tab(target_tab);
   m_search_entry.set_text("");
-  populate_current_tab();
   if (!m_buttons.empty())
     m_buttons[0]->grab_focus();
   else
@@ -907,19 +910,20 @@ void EmojiWindow::refresh_current_view() {
 
 void EmojiWindow::on_search_changed() {
   std::string query = m_search_entry.get_text();
-  m_search_entry.grab_focus();
 
   if (m_search_timeout)
     m_search_timeout.disconnect();
   if (m_render_idle)
     m_render_idle.disconnect();
 
-  auto execute_logic = [this, query]() {
-    if (query.empty() || query.size() <= 1) {
-      populate_current_tab();
-      return false;
-    }
+  if (query.empty() || query.size() <= 1) {
+    populate_current_tab();
+    return;
+  }
 
+  m_search_entry.grab_focus();
+
+  auto execute_logic = [this, query]() {
     std::vector<EmojiManager::EmojiEntry> found_emojis =
         EmojiManager::get_instance().find_by_query(query);
 
@@ -927,11 +931,6 @@ void EmojiWindow::on_search_changed() {
 
     return false;
   };
-
-  if (query.empty() || query.size() <= 1) {
-    execute_logic();
-    return;
-  }
 
   m_search_timeout = Glib::signal_timeout().connect(
       [execute_logic]() { return execute_logic(); }, 75);
