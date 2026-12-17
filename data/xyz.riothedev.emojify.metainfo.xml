@@ -39,6 +39,15 @@
 
   <content_rating type="oars-1.1" />
   <releases>
+    <release type="stable" version="1.6.1" date="2026-12-17">
+      <description>
+        <p>Changes</p>
+        <ul>
+          <li>Fixed initial keyboard focus landing on the second emoji instead of the first.</li>
+          <li>Avoided unnecessary grid rebuilds when the search field is empty.</li>
+        </ul>
+      </description>
+    </release>
     <release type="stable" version="1.6.0" date="2026-12-17">
       <description>
         <p>Changes</p>
